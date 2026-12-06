@@ -8,9 +8,6 @@ Keep My Sword 2.0.0 has zero runtime dependencies and builds 8 targets across 4 
 
 # Build and verify all 8 targets (<120KB budget, zero rinlib classes)
 python3 scripts/build-matrix.py
-
-# Regenerate the 512x512 icon from the 64x64 pixel-art script
-python3 scripts/draw_icon.py
 ```
 
 ## Layout

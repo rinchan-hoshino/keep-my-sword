@@ -83,7 +83,4 @@ Zero-dependency, multi-version in-place broken durability engine for Minecraft.
   ```bash
   ./gradlew :neoforge:runGameTestServer -Pminecraft_version=1.21.1 -Ploader=neoforge --no-configuration-cache
   ```
-- Regenerate 512×512 icon from 64×64 pixel art:
-  ```bash
-  python3 scripts/draw_icon.py
-  ```
+- Project icon: geometric vector artwork (`docs/icon.svg`, exported 512×512 PNG to `common/src/main/resources/icon.png` and `docs/artwork/icon.png`).
