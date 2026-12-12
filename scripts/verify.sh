@@ -98,7 +98,7 @@ echo "[verify] Gate 2 + Gate 3 + Matrix Build (Property >= 1,000 iters, Architec
 python3 "${ROOT}/scripts/build-matrix.py" ${PROFILE_ARG[@]+"${PROFILE_ARG[@]}"}
 
 echo "[verify] Gate 1: Packaged-JAR Real Minecraft 1.21.1 NeoForge Black-Box GameTest E2E..."
-JAVA_HOME="${JAVA_21_HOME}" "${ROOT}/gradlew" -p "${ROOT}" \
+JAVA_HOME="${JAVA_25_HOME}" "${ROOT}/gradlew" -p "${ROOT}" \
     :neoforge:runGameTestServer \
     -Pminecraft_version=1.21.1 \
     -Ploader=neoforge \

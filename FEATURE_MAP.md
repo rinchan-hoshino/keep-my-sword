@@ -42,15 +42,16 @@ Zero-dependency, multi-version in-place broken durability engine for Minecraft.
 - `client/KeepMySwordConfigScreen.java` & `mixin/GuiGraphicsMixin.java`: Native zero-dependency config screen and 5×5 broken badge overlay.
 - `migration/LegacyCarrierUnsealer.java` & `mixin/LegacyMigrationPlayerMixin.java`: Automatically unseals legacy `keep_my_sword:sealed` recovery-compass carriers (native v1.2+ and schema-1 compressed payloads) on player inventory tick.
 
-## 10-Target Build Matrix (`profiles.json`)
+## 12-Target Build Matrix (`profiles.json`)
 
 | Minecraft | Java | API Layer | Loaders |
 | --- | --- | --- | --- |
 | `1.20.1` | 17 | `v120` | `fabric`, `forge` |
 | `1.21.1` | 21 | `v121` | `fabric`, `neoforge` |
-| `26.1.2` | 25 | `v26` | `fabric`, `neoforge` |
-| `26.2` | 25 | `v26` | `fabric`, `neoforge` |
-| `26.3` | 25 | `v26` | `fabric`, `neoforge` |
+| `26.1.2` | 25 | `v26` (`v26_1`) | `fabric`, `neoforge` |
+| `26.2` | 25 | `v26` (`v26_1`) | `fabric`, `neoforge` |
+| `26.3` | 25 | `v26` (`v26_1`) | `fabric`, `neoforge` |
+| `26.4` | 25 | `v26` (`v26_4`) | `fabric`, `neoforge` |
 
 ## Verification Suites & Local Gates
 
@@ -59,7 +60,7 @@ Zero-dependency, multi-version in-place broken durability engine for Minecraft.
 - **Gate 2 — Property-Based Invariant Tests (`common/src/test/.../KeepMySwordPropertyTest.java`)**:
   `>= 1,500` fixed-seed randomized trials per property covering durability/damage/repair/exclusion invariants, TOML config round-trip losslessness, and `ExclusionMatcher` normalization.
 - **Gate 3 — Architecture Contract Guardrails (`common/src/test/.../ArchitectureContractTest.java`)**:
-  Scans the real packaged `.jar` bytecode constant pool for dedicated-server client isolation, bidirectional Mixin config/JAR/source closure, and clean artifact redlines (zero `rinlib`, zero `modmenu` stub leakage, `<120KB`).
+  Scans the real packaged `.jar` bytecode constant pool for dedicated-server client isolation, bidirectional Mixin config/JAR/source closure, `*.refmap.json` ↔ `*.mixins.json` consistency, and clean artifact redlines (zero `rinlib`, zero `modmenu` stub leakage, `<120KB`).
 
 ## Build & Verification Commands
 
@@ -71,7 +72,7 @@ Zero-dependency, multi-version in-place broken durability engine for Minecraft.
   ```bash
   ./scripts/verify.sh [--container]
   ```
-- Full 10-target build + `<120KB`, zero-`rinlib`, zero-`modmenu` verification:
+- Full 12-target build + `<120KB`, zero-`rinlib`, zero-`modmenu` verification:
   ```bash
   python3 scripts/build-matrix.py
   ```

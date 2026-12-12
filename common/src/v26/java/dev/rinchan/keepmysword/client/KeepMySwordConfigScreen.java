@@ -10,7 +10,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 /** Native zero-dependency configuration screen using vanilla Minecraft 26.x widgets. */
-public final class KeepMySwordConfigScreen extends Screen {
+public final class KeepMySwordConfigScreen extends VersionedScreen {
     private final Screen parent;
     private boolean allowMending;
     private boolean showNotification;
@@ -109,8 +109,7 @@ public final class KeepMySwordConfigScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+    protected void renderScreenContent(GuiGraphicsExtractor graphics) {
         graphics.centeredText(this.font, this.title, this.width / 2, 16, 0xFFFFFFFF);
         if (this.excludedBox != null) {
             graphics.text(

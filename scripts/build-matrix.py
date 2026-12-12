@@ -57,6 +57,18 @@ def verify_jar(jar_path: Path, minecraft: str, loader: str):
             pack_meta = json.loads(zf.read("pack.mcmeta").decode("utf-8"))
             if pack_meta.get("pack", {}).get("pack_format") == 15:
                 raise RuntimeError(f"Unexpected pack_format == 15 pack.mcmeta in non-1.20.1-forge JAR: {jar_path.name}")
+        refmaps = {n for n in names if n.endswith(".refmap.json")}
+        if refmaps:
+            mixin_configs = [n for n in names if n.endswith(".mixins.json")]
+            if not mixin_configs:
+                raise RuntimeError(f"JAR contains refmap(s) {sorted(refmaps)} without *.mixins.json: {jar_path.name}")
+            for cfg_name in mixin_configs:
+                cfg = json.loads(zf.read(cfg_name).decode("utf-8"))
+                refmap = cfg.get("refmap")
+                if not refmap or refmap not in refmaps:
+                    raise RuntimeError(
+                        f"Mixin config {cfg_name} in {jar_path.name} must declare a valid refmap from {sorted(refmaps)}, got: {refmap!r}"
+                    )
 
 
 def main():
@@ -87,8 +99,8 @@ def main():
             continue
         loaders = profile["loaders"]
         env = os.environ.copy()
-        # Gradle 9.2 runs on JDK 21/25 cleanly; Java 17 targets use Gradle toolchain.
-        daemon_java = all_jdks.get(21) if profile["java"] < 21 else all_jdks[profile["java"]]
+        # Gradle 9.9 + fabric-loom 1.20+ run the daemon on JDK 25; Java 17/21 targets use Gradle toolchains.
+        daemon_java = all_jdks[max(all_jdks)]
         env["JAVA_HOME"] = daemon_java
 
         tasks = []
@@ -133,7 +145,7 @@ def main():
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     if not args.profile:
         audit_env = os.environ.copy()
-        audit_env["JAVA_HOME"] = all_jdks[profiles["1.21.1"]["java"]]
+        audit_env["JAVA_HOME"] = all_jdks[max(all_jdks)]
         in_container = Path("/.dockerenv").exists()
         subprocess.run(
             [

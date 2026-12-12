@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import dev.rinchan.keepmysword.config.KeepMySwordConfig;
 import dev.rinchan.keepmysword.state.BrokenState;
 import java.io.ByteArrayOutputStream;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Base64;
 import java.util.List;
@@ -44,8 +45,11 @@ class LegacyCarrierUnsealerTest {
             Object initializers = BuiltInRegistries.class.getField("DATA_COMPONENT_INITIALIZERS").get(null);
             Method build = initializers.getClass().getMethod("build", HolderLookup.Provider.class);
             // NeoForge 26.x CommonHooks.validateComponent rejects anonymous HolderSet$1 when IS_RUNNING_IN_IDE is true.
-            boolean wasInIde = SharedConstants.IS_RUNNING_IN_IDE;
-            SharedConstants.IS_RUNNING_IN_IDE = false;
+            Field ideField = findRunningInIdeField();
+            boolean wasInIde = ideField != null && ideField.getBoolean(null);
+            if (ideField != null) {
+                ideField.setBoolean(null, false);
+            }
             try {
                 HolderLookup.Provider lookup = createVanillaLookup();
                 List<?> pending = (List<?>) build.invoke(initializers, lookup);
@@ -56,11 +60,24 @@ class LegacyCarrierUnsealerTest {
                     apply.invoke(entry);
                 }
             } finally {
-                SharedConstants.IS_RUNNING_IN_IDE = wasInIde;
+                if (ideField != null) {
+                    ideField.setBoolean(null, wasInIde);
+                }
             }
         } catch (NoSuchFieldException ignored) {
             // 1.21.1 binds item components during Bootstrap.bootStrap().
         }
+    }
+
+    private static Field findRunningInIdeField() {
+        for (String className : List.of("net.minecraft.util.DevUtil", "net.minecraft.SharedConstants")) {
+            try {
+                return Class.forName(className).getField("IS_RUNNING_IN_IDE");
+            } catch (ClassNotFoundException | NoSuchFieldException ignored) {
+                // Try next version location.
+            }
+        }
+        return null;
     }
 
     private static HolderLookup.Provider createVanillaLookup() throws Exception {

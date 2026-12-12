@@ -42,6 +42,7 @@ class ArchitectureContractTest {
 
     private static final Pattern MIXIN_ANNOTATION = Pattern.compile("@Mixin\\s*\\(");
     private static final Pattern JSON_PACKAGE = Pattern.compile("\"package\"\\s*:\\s*\"([^\"]+)\"");
+    private static final Pattern JSON_REFMAP = Pattern.compile("\"refmap\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern JSON_ARRAY = Pattern.compile("\"(mixins|client|server)\"\\s*:\\s*\\[([^\\]]*)\\]");
     private static final Pattern JSON_STRING = Pattern.compile("\"([^\"]+)\"");
 
@@ -73,7 +74,8 @@ class ArchitectureContractTest {
             }
         }
         if (requireAll) {
-            assertEquals(10, releaseJars.size(), "Expected all 10 release JARs in " + releasesDir + ", found: " + releaseJars);
+            int expectedCount = expectedReleaseCount(root);
+            assertEquals(expectedCount, releaseJars.size(), "Expected all " + expectedCount + " release JARs in " + releasesDir + ", found: " + releaseJars);
         }
 
         if (unique.isEmpty()) {
@@ -104,6 +106,20 @@ class ArchitectureContractTest {
             return "v26";
         }
         return System.getProperty("kms.apiLayer", "v121");
+    }
+
+    private static int expectedReleaseCount(Path root) throws IOException {
+        String profilesJson = Files.readString(root.resolve("profiles.json"), StandardCharsets.UTF_8);
+        Matcher loadersMatcher = Pattern.compile("\"loaders\"\\s*:\\s*\\[([^\\]]*)\\]").matcher(profilesJson);
+        int count = 0;
+        while (loadersMatcher.find()) {
+            Matcher itemMatcher = JSON_STRING.matcher(loadersMatcher.group(1));
+            while (itemMatcher.find()) {
+                count++;
+            }
+        }
+        assertTrue(count > 0, "Expected at least one build target in profiles.json");
+        return count;
     }
 
     private static Path resolveProjectRoot() {
@@ -219,6 +235,29 @@ class ArchitectureContractTest {
                 assertTrue(
                         undeclaredInSources.isEmpty(),
                         "Source @Mixin classes not registered in *.mixins.json for " + jarPath.getFileName() + ": " + undeclaredInSources);
+
+                // Refmap consistency: if JAR packages any *.refmap.json, every *.mixins.json must declare a matching "refmap"
+                Set<String> refmaps = new HashSet<>();
+                Enumeration<? extends ZipEntry> refEntries = zf.entries();
+                while (refEntries.hasMoreElements()) {
+                    String n = refEntries.nextElement().getName();
+                    if (n.endsWith(".refmap.json")) {
+                        refmaps.add(n);
+                    }
+                }
+                if (!refmaps.isEmpty()) {
+                    Enumeration<? extends ZipEntry> cfgEntries = zf.entries();
+                    while (cfgEntries.hasMoreElements()) {
+                        ZipEntry cfgEntry = cfgEntries.nextElement();
+                        if (!cfgEntry.getName().endsWith(".mixins.json")) continue;
+                        String cfgJson = new String(readEntry(zf, cfgEntry), StandardCharsets.UTF_8);
+                        Matcher refMatcher = JSON_REFMAP.matcher(cfgJson);
+                        assertTrue(
+                                refMatcher.find() && refmaps.contains(refMatcher.group(1)),
+                                "Mixin config " + cfgEntry.getName() + " in " + jarPath.getFileName()
+                                        + " must declare \"refmap\" matching one of " + refmaps);
+                    }
+                }
             }
         }
     }
