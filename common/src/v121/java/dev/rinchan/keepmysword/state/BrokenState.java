@@ -26,6 +26,7 @@ public final class BrokenState {
             Registries.ITEM, ResourceLocation.fromNamespaceAndPath(KeepMySword.MOD_ID, "excluded"));
 
     private static final Map<String, TagKey<Item>> TAG_CACHE = new ConcurrentHashMap<>();
+    private static final ReentrancyGuard IS_BROKEN_GUARD = new ReentrancyGuard();
 
     private BrokenState() {}
 
@@ -51,13 +52,21 @@ public final class BrokenState {
 
     public static boolean isBroken(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return false;
-        return DurabilityPolicy.isBroken(
-                false,
-                stack.isDamageableItem(),
-                stack.getMaxDamage(),
-                stack.getDamageValue(),
-                isExcluded(stack),
-                isElytra(stack));
+        if (!IS_BROKEN_GUARD.tryEnter()) return false;
+        try {
+            int damage = stack.getDamageValue();
+            if (damage <= 0) return false;
+            if (!stack.isDamageableItem()) return false;
+            return DurabilityPolicy.isBroken(
+                    false,
+                    true,
+                    stack.getMaxDamage(),
+                    damage,
+                    isExcluded(stack),
+                    isElytra(stack));
+        } finally {
+            IS_BROKEN_GUARD.exit();
+        }
     }
 
     public static void onFirstBreak(ItemStack stack, ServerLevel level, LivingEntity owner) {
