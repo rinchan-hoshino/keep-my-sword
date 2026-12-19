@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.5
+
+- **Universal durability-zero yield (`ItemStackBreakFallbackMixin`, priority `2000`)**: Split the Root #1 destruction safety net into a dedicated low-priority Mixin (`priority = 2000`) across `v120`, `v121`, and `v26` so Forge/NeoForge `IItemExtension.damageItem` overrides and default-priority (`1000`) third-party Mixins always execute first while preserving the zero-NBT / zero-DataComponent in-place broken contract.
+- **Native `hurtAndConvertOnBreak` yield (`1.21.1` / `26.x`)**: Yield cleanly during `ItemStack.hurtAndConvertOnBreak` so vanilla items (e.g. Carrot/Warped Fungus on a Stick → Fishing Rod) and modded break-converting items complete their native conversion.
+- **Silent Gear reentrancy fix**: Guarded `Ingredient.test` and `BrokenState.isBroken` with a per-thread `ReentrancyGuard` to prevent `StackOverflowError` when modded `getMaxDamage()`/`isDamageableItem()` calls back into `Ingredient.test`.
+- **Verification**: Added `HurtBreakContextTest`, priority-2000 architecture contract guardrail, and real Minecraft 1.21.1 NeoForge E2E GameTests covering `damageItem` self-clamping, `hurtAndConvertOnBreak` conversion, and default-priority third-party Mixin precedence.
+
 ## 2.0.4
 
 - **Minecraft `26.4` support**: Added `26.4` profiles for Fabric (`0.20.1`) and NeoForge (`26.4.0.21-beta`), expanding the build matrix to 12 targets (`1.20.1` Fabric/Forge, `1.21.1` / `26.1.2` / `26.2` / `26.3` / `26.4` Fabric/NeoForge).

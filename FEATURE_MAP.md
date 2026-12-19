@@ -16,6 +16,8 @@ Zero-dependency, multi-version in-place broken durability engine for Minecraft.
 
 - `config/KeepMySwordConfig.java`, `config/SimpleToml.java`, `config/ExclusionMatcher.java`: Zero-dependency TOML config (`allowMendingWhenBroken`, `showBreakNotification`, `showBrokenOverlay`, `excludedItems`).
 - `state/DurabilityPolicy.java`: Pure state machine (`isBroken`, `evaluateHurt`) with Elytra exemption and strictly once-per-break transition.
+- `state/HurtBreakContext.java`: Per-thread durability lifecycle context (`hurtAndConvertOnBreak`, `hurtAndBreak` depth, `beforeDamage`) shared between `ItemStackMixin` and `ItemStackBreakFallbackMixin`.
+- `state/ReentrancyGuard.java`: Lightweight per-thread reentrancy guard preventing recursive `Ingredient.test` ↔ `BrokenState.isBroken` cycles (e.g. Silent Gear).
 - `state/BrokenVisualStyle.java`: 5×5 bottom-right broken-item crack badge constants.
 - `mixin/EquipmentRefreshMixin.java` & `state/EquipmentRefresh.java`: Forces attribute/equipment refresh on first break.
 
@@ -23,7 +25,8 @@ Zero-dependency, multi-version in-place broken durability engine for Minecraft.
 
 1. **Root #1 — Destruction Prevention & First-Break Feedback**
    - `state/BrokenState.java`: Classifies protectable/broken/excluded/Elytra items; `onFirstBreak` plays break sound/particles, stops active item use (`stopUsingItem`), refreshes equipment, and sends actionbar/overlay notification.
-   - `mixin/ItemStackMixin.java`: Clamps `hurtAndBreak` at `maxDamage`, short-circuits already-broken items, and in `v120` guards direct `ItemStack.hurt` callers (e.g. dispensers) via `ThreadLocal` so item count is never zeroed.
+   - `mixin/ItemStackBreakFallbackMixin.java` (`priority = 2000`): Last-resort destruction safety net right before `shrink(1)` (and direct `ItemStack.hurt` return in `v120`), yielding to Forge/NeoForge `damageItem` overrides, default-priority (`1000`) third-party Mixins, and `hurtAndConvertOnBreak` conversions (`v121`/`v26`).
+   - `mixin/ItemStackMixin.java`: Short-circuits already-broken items, tracks `hurtAndBreak` / `hurtAndConvertOnBreak` / owner context, and guards direct `ItemStack.hurt` callers in `v120`.
 2. **Root #2 — Right-Click Use & Interaction Gates**
    - `mixin/ServerPlayerGameModeMixin.java` & `mixin/MultiPlayerGameModeMixin.java`: Blocks broken item use while allowing bare-hand block menu interactions (`v120` uses `state/HandMask.java` + `mixin/LivingEntityHandMaskMixin.java`).
    - `mixin/ItemStackMixin.java`: Gates `use`, `useOn`, `interactLivingEntity`, and `onUseTick` (stops continuous use) for direct/mod/FakePlayer callers.

@@ -27,8 +27,21 @@ public final class BrokenState {
 
     private static final Map<String, TagKey<Item>> TAG_CACHE = new ConcurrentHashMap<>();
     private static final ReentrancyGuard IS_BROKEN_GUARD = new ReentrancyGuard();
+    private static final ThreadLocal<LivingEntity> HURT_OWNER = new ThreadLocal<>();
 
     private BrokenState() {}
+
+    public static void setHurtOwner(LivingEntity owner) {
+        HURT_OWNER.set(owner);
+    }
+
+    public static LivingEntity getHurtOwner() {
+        return HURT_OWNER.get();
+    }
+
+    public static void clearHurtOwner() {
+        HURT_OWNER.remove();
+    }
 
     public static boolean isElytra(ItemStack stack) {
         return stack != null && !stack.isEmpty() && stack.getItem() instanceof ElytraItem;

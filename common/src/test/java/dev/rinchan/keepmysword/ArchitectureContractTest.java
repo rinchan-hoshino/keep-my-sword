@@ -263,6 +263,31 @@ class ArchitectureContractTest {
     }
 
     @Test
+    void breakFallbackMixinUsesLowPriorityLastResortAcrossAllApiLayers() throws Exception {
+        Path root = resolveProjectRoot();
+        Pattern priorityPattern = Pattern.compile("@Mixin\\s*\\([^)]*priority\\s*=\\s*(\\d+)");
+        for (String apiLayer : List.of("v120", "v121", "v26")) {
+            Path fallbackFile = root.resolve(
+                    "common/src/" + apiLayer + "/java/dev/rinchan/keepmysword/mixin/ItemStackBreakFallbackMixin.java");
+            assertTrue(Files.isRegularFile(fallbackFile), "Missing ItemStackBreakFallbackMixin in " + apiLayer);
+            String fallbackSrc = Files.readString(fallbackFile, StandardCharsets.UTF_8);
+            Matcher matcher = priorityPattern.matcher(fallbackSrc);
+            assertTrue(matcher.find(), "ItemStackBreakFallbackMixin in " + apiLayer + " must declare explicit @Mixin priority");
+            int priority = Integer.parseInt(matcher.group(1));
+            assertTrue(
+                    priority >= 2000,
+                    "ItemStackBreakFallbackMixin in " + apiLayer + " must use priority >= 2000 so default-priority (1000) mod mixins run first, got: " + priority);
+
+            Path itemStackMixinFile = root.resolve(
+                    "common/src/" + apiLayer + "/java/dev/rinchan/keepmysword/mixin/ItemStackMixin.java");
+            String itemStackSrc = Files.readString(itemStackMixinFile, StandardCharsets.UTF_8);
+            assertFalse(
+                    itemStackSrc.contains("kms$preventDestruction"),
+                    "ItemStackMixin in " + apiLayer + " must delegate destruction interception to ItemStackBreakFallbackMixin");
+        }
+    }
+
+    @Test
     void cleanArtifactRedlineZeroRinlibZeroModMenuStubAndWithinSizeBudget() throws Exception {
         for (Path jarPath : resolvePackagedJars()) {
             long size = Files.size(jarPath);

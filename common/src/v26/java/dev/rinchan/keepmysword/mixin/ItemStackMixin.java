@@ -1,7 +1,7 @@
 package dev.rinchan.keepmysword.mixin;
 
 import dev.rinchan.keepmysword.state.BrokenState;
-import dev.rinchan.keepmysword.state.DurabilityPolicy;
+import dev.rinchan.keepmysword.state.HurtBreakContext;
 import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -24,38 +24,56 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
 import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.ItemLike;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import org.apache.commons.lang3.function.TriConsumer;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Coerce;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** 26.x engine roots #1 (destruction/first-break), #3 (melee), #4 (mining), #5 (attributes/tick), and tooltip. */
+/** 26.x engine roots #1 (owner/conversion context & already-broken gate), #2 (item use), #3 (melee), #4 (mining), #5 (attributes/tick), and tooltip. */
 @Mixin(ItemStack.class)
 public abstract class ItemStackMixin {
-    @Unique
-    private static final ThreadLocal<LivingEntity> KMS_HURT_OWNER = new ThreadLocal<>();
-
-    @Unique
-    private static final ThreadLocal<Integer> KMS_BEFORE_DAMAGE = new ThreadLocal<>();
-
     @Inject(
             method = "hurtAndBreak(ILnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/entity/EquipmentSlot;)V",
             at = @At("HEAD"))
     private void kms$captureOwner(int amount, LivingEntity entity, EquipmentSlot slot, CallbackInfo ci) {
-        KMS_HURT_OWNER.set(entity);
+        BrokenState.setHurtOwner(entity);
     }
 
     @Inject(
             method = "hurtAndBreak(ILnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/entity/EquipmentSlot;)V",
             at = @At("RETURN"))
     private void kms$clearOwner(int amount, LivingEntity entity, EquipmentSlot slot, CallbackInfo ci) {
-        KMS_HURT_OWNER.remove();
+        BrokenState.clearHurtOwner();
+    }
+
+    @Inject(
+            method = "hurtAndConvertOnBreak(ILnet/minecraft/world/level/ItemLike;Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/entity/EquipmentSlot;)Lnet/minecraft/world/item/ItemStack;",
+            at = @At("HEAD"))
+    private void kms$enterConvertOnBreak(
+            int amount,
+            ItemLike replacement,
+            LivingEntity entity,
+            EquipmentSlot slot,
+            CallbackInfoReturnable<ItemStack> cir) {
+        HurtBreakContext.enterConvertOnBreak();
+    }
+
+    @Inject(
+            method = "hurtAndConvertOnBreak(ILnet/minecraft/world/level/ItemLike;Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/entity/EquipmentSlot;)Lnet/minecraft/world/item/ItemStack;",
+            at = @At("RETURN"))
+    private void kms$exitConvertOnBreak(
+            int amount,
+            ItemLike replacement,
+            LivingEntity entity,
+            EquipmentSlot slot,
+            CallbackInfoReturnable<ItemStack> cir) {
+        HurtBreakContext.exitConvertOnBreak();
     }
 
     @Inject(
@@ -68,6 +86,7 @@ public abstract class ItemStackMixin {
             require = 1)
     private void kms$skipIfAlreadyBroken(
             int amount, ServerLevel level, @Coerce LivingEntity entity, Consumer<Item> onBreak, CallbackInfo ci) {
+        if (HurtBreakContext.isInConvertOnBreak()) return;
         ItemStack self = (ItemStack) (Object) this;
         if (amount > 0 && BrokenState.isBroken(self)) {
             if (self.getDamageValue() != self.getMaxDamage()) {
@@ -86,37 +105,7 @@ public abstract class ItemStackMixin {
             require = 1)
     private void kms$captureBeforeDamage(
             int newDamage, @Coerce LivingEntity entity, Consumer<Item> onBreak, CallbackInfo ci) {
-        KMS_BEFORE_DAMAGE.set(((ItemStack) (Object) this).getDamageValue());
-    }
-
-    @Inject(
-            method = {
-                "applyDamage(ILnet/minecraft/server/level/ServerPlayer;Ljava/util/function/Consumer;)V",
-                "applyDamage(ILnet/minecraft/world/entity/LivingEntity;Ljava/util/function/Consumer;)V"
-            },
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/ItemStack;shrink(I)V"),
-            cancellable = true,
-            require = 1)
-    private void kms$preventDestruction(
-            int newDamage, @Coerce LivingEntity entity, Consumer<Item> onBreak, CallbackInfo ci) {
-        ItemStack self = (ItemStack) (Object) this;
-        if (!BrokenState.isProtectable(self)) return;
-
-        int maxDamage = self.getMaxDamage();
-        Integer captured = KMS_BEFORE_DAMAGE.get();
-        int beforeDamage = captured != null ? captured : Math.max(0, maxDamage - 1);
-        int delta = Math.max(0, newDamage - beforeDamage);
-        DurabilityPolicy.HurtOutcome outcome =
-                DurabilityPolicy.evaluateHurt(beforeDamage, delta, maxDamage, true);
-
-        self.setDamageValue(outcome.resultingDamage());
-        if (outcome.firstBreak()) {
-            LivingEntity owner = entity != null ? entity : KMS_HURT_OWNER.get();
-            ServerLevel level = owner != null && owner.level() instanceof ServerLevel sl ? sl : null;
-            BrokenState.onFirstBreak(self, level, owner);
-        }
-        KMS_BEFORE_DAMAGE.remove();
-        ci.cancel();
+        HurtBreakContext.setBeforeDamage(((ItemStack) (Object) this).getDamageValue());
     }
 
     @Inject(
@@ -128,7 +117,7 @@ public abstract class ItemStackMixin {
             require = 1)
     private void kms$clearBeforeDamage(
             int newDamage, @Coerce LivingEntity entity, Consumer<Item> onBreak, CallbackInfo ci) {
-        KMS_BEFORE_DAMAGE.remove();
+        HurtBreakContext.clearBeforeDamage();
     }
 
     // --- Root #2: ItemStack self-use & continuous-use gates ---

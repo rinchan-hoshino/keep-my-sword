@@ -201,6 +201,93 @@ public final class KeepMySwordE2EGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void modDamageItemSelfClampingYieldsCleanly(GameTestHelper helper) {
+        KeepMySwordE2EMod.SELF_CLAMPING_DAMAGE_CALLS.set(0);
+        KeepMySwordE2EMod.SELF_CLAMPING_BREAK_CALLBACKS.set(0);
+
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        ItemStack tool = new ItemStack(KeepMySwordE2EMod.SELF_CLAMPING_TOOL.get());
+        int maxDamage = tool.getMaxDamage();
+        tool.setDamageValue(maxDamage - 2);
+        player.setItemInHand(InteractionHand.MAIN_HAND, tool);
+
+        // Hit past maxDamage: custom damageItem clamps to maxDamage - 1 and returns 0
+        tool.hurtAndBreak(5, player, EquipmentSlot.MAINHAND);
+
+        helper.assertTrue(!tool.isEmpty(), "Self-clamping mod item must stay intact");
+        helper.assertTrue(
+                KeepMySwordE2EMod.SELF_CLAMPING_DAMAGE_CALLS.get() == 1,
+                "Custom damageItem must run on first breaking hit");
+        helper.assertTrue(
+                KeepMySwordE2EMod.SELF_CLAMPING_BREAK_CALLBACKS.get() == 1,
+                "Custom damageItem break callback must fire");
+        helper.assertTrue(
+                tool.getDamageValue() == maxDamage - 1,
+                "Self-clamping mod item must stay at maxDamage - 1, got=" + tool.getDamageValue());
+        helper.assertTrue(
+                tool.getDestroySpeed(Blocks.STONE.defaultBlockState()) == 6.0F,
+                "Keep My Sword must NOT neutralize destroy speed of a mod-managed broken item");
+
+        // Subsequent hit must still reach the mod's damageItem instead of being short-circuited
+        tool.hurtAndBreak(3, player, EquipmentSlot.MAINHAND);
+        helper.assertTrue(
+                KeepMySwordE2EMod.SELF_CLAMPING_DAMAGE_CALLS.get() == 2,
+                "Subsequent hurtAndBreak must still reach custom damageItem");
+        helper.assertTrue(
+                tool.getDamageValue() == maxDamage - 1,
+                "Self-clamping mod item must remain at maxDamage - 1 after repeated hits");
+
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void hurtAndConvertOnBreakYieldsToNativeConversion(GameTestHelper helper) {
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        ItemStack carrotOnStick = new ItemStack(Items.CARROT_ON_A_STICK);
+        carrotOnStick.setDamageValue(carrotOnStick.getMaxDamage() - 1);
+        player.setItemInHand(InteractionHand.MAIN_HAND, carrotOnStick);
+
+        ItemStack converted = carrotOnStick.hurtAndConvertOnBreak(
+                1, Items.FISHING_ROD, player, EquipmentSlot.MAINHAND);
+
+        helper.assertTrue(
+                converted.is(Items.FISHING_ROD),
+                "hurtAndConvertOnBreak must convert Carrot on a Stick into Fishing Rod, got=" + converted.getItem());
+        helper.assertTrue(
+                converted.getDamageValue() == 0,
+                "Converted Fishing Rod must start at 0 damage, got=" + converted.getDamageValue());
+
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void defaultPriorityThirdPartyMixinTakesPrecedenceOverBreakFallback(GameTestHelper helper) {
+        KeepMySwordE2EMod.DEFAULT_PRIORITY_MIXIN_INTERCEPTS.set(0);
+
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        ItemStack tool = new ItemStack(KeepMySwordE2EMod.MIXIN_HANDLED_TOOL.get());
+        int maxDamage = tool.getMaxDamage();
+        tool.setDamageValue(maxDamage - 1);
+        player.setItemInHand(InteractionHand.MAIN_HAND, tool);
+
+        tool.hurtAndBreak(1, player, EquipmentSlot.MAINHAND);
+
+        helper.assertTrue(!tool.isEmpty(), "Mixin-handled mod item must stay intact");
+        helper.assertTrue(
+                KeepMySwordE2EMod.DEFAULT_PRIORITY_MIXIN_INTERCEPTS.get() == 1,
+                "Default-priority (1000) third-party Mixin must run BEFORE Keep My Sword priority-2000 fallback");
+        helper.assertTrue(
+                tool.getDamageValue() == maxDamage - 1,
+                "Default-priority Mixin's maxDamage - 1 state must be preserved (not overwritten to maxDamage), got="
+                        + tool.getDamageValue());
+        helper.assertTrue(
+                tool.getDestroySpeed(Blocks.STONE.defaultBlockState()) == 5.0F,
+                "Keep My Sword must NOT neutralize destroy speed when third-party Mixin handled the break");
+
+        helper.succeed();
+    }
+
     private static void setFullAttackStrength(Player player) {
         try {
             var field = LivingEntity.class.getDeclaredField("attackStrengthTicker");

@@ -1,7 +1,7 @@
 package dev.rinchan.keepmysword.mixin;
 
 import dev.rinchan.keepmysword.state.BrokenState;
-import dev.rinchan.keepmysword.state.DurabilityPolicy;
+import dev.rinchan.keepmysword.state.HurtBreakContext;
 import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -10,7 +10,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.InteractionResultHolder;
@@ -25,36 +24,57 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.ItemLike;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Coerce;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Engine roots #1 (destruction/first-break), #3 (melee), #4 (mining), #5 (attributes/tick), and tooltip. */
+/** Engine roots #1 (owner/conversion context & already-broken gate), #2 (item use), #3 (melee), #4 (mining), #5 (attributes/tick), and tooltip. */
 @Mixin(ItemStack.class)
 public abstract class ItemStackMixin {
-    @Unique
-    private static final ThreadLocal<LivingEntity> KMS_HURT_OWNER = new ThreadLocal<>();
-
-    // --- Root #1: Capture non-player owner from 3-arg hurtAndBreak ---
+    // --- Root #1: Capture non-player owner from 3-arg hurtAndBreak & yield to hurtAndConvertOnBreak ---
 
     @Inject(
             method = "hurtAndBreak(ILnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/entity/EquipmentSlot;)V",
             at = @At("HEAD"))
     private void kms$captureOwner(int amount, LivingEntity entity, EquipmentSlot slot, CallbackInfo ci) {
-        KMS_HURT_OWNER.set(entity);
+        BrokenState.setHurtOwner(entity);
     }
 
     @Inject(
             method = "hurtAndBreak(ILnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/entity/EquipmentSlot;)V",
             at = @At("RETURN"))
     private void kms$clearOwner(int amount, LivingEntity entity, EquipmentSlot slot, CallbackInfo ci) {
-        KMS_HURT_OWNER.remove();
+        BrokenState.clearHurtOwner();
+    }
+
+    @Inject(
+            method = "hurtAndConvertOnBreak(ILnet/minecraft/world/level/ItemLike;Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/entity/EquipmentSlot;)Lnet/minecraft/world/item/ItemStack;",
+            at = @At("HEAD"))
+    private void kms$enterConvertOnBreak(
+            int amount,
+            ItemLike replacement,
+            LivingEntity entity,
+            EquipmentSlot slot,
+            CallbackInfoReturnable<ItemStack> cir) {
+        HurtBreakContext.enterConvertOnBreak();
+    }
+
+    @Inject(
+            method = "hurtAndConvertOnBreak(ILnet/minecraft/world/level/ItemLike;Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/entity/EquipmentSlot;)Lnet/minecraft/world/item/ItemStack;",
+            at = @At("RETURN"))
+    private void kms$exitConvertOnBreak(
+            int amount,
+            ItemLike replacement,
+            LivingEntity entity,
+            EquipmentSlot slot,
+            CallbackInfoReturnable<ItemStack> cir) {
+        HurtBreakContext.exitConvertOnBreak();
     }
 
     // Short-circuit already-broken items before durability triggers/sounds/particles run.
@@ -68,6 +88,7 @@ public abstract class ItemStackMixin {
             require = 1)
     private void kms$skipIfAlreadyBroken(
             int amount, ServerLevel level, @Coerce LivingEntity entity, Consumer<Item> onBreak, CallbackInfo ci) {
+        if (HurtBreakContext.isInConvertOnBreak()) return;
         ItemStack self = (ItemStack) (Object) this;
         if (amount > 0 && BrokenState.isBroken(self)) {
             if (self.getDamageValue() != self.getMaxDamage()) {
@@ -75,33 +96,6 @@ public abstract class ItemStackMixin {
             }
             ci.cancel();
         }
-    }
-
-    // Intercept right before shrink(1) so protectable items clamp at maxDamage and trigger first-break once.
-    @Inject(
-            method = {
-                "hurtAndBreak(ILnet/minecraft/server/level/ServerLevel;Lnet/minecraft/server/level/ServerPlayer;Ljava/util/function/Consumer;)V",
-                "hurtAndBreak(ILnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/LivingEntity;Ljava/util/function/Consumer;)V"
-            },
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/ItemStack;shrink(I)V"),
-            cancellable = true,
-            require = 1)
-    private void kms$preventDestruction(
-            int amount, ServerLevel level, @Coerce LivingEntity entity, Consumer<Item> onBreak, CallbackInfo ci) {
-        ItemStack self = (ItemStack) (Object) this;
-        if (!BrokenState.isProtectable(self)) return;
-
-        int maxDamage = self.getMaxDamage();
-        int beforeDamage = Math.max(0, self.getDamageValue() - Math.max(0, amount));
-        DurabilityPolicy.HurtOutcome outcome =
-                DurabilityPolicy.evaluateHurt(beforeDamage, Math.max(0, amount), maxDamage, true);
-
-        self.setDamageValue(outcome.resultingDamage());
-        if (outcome.firstBreak()) {
-            LivingEntity owner = entity != null ? entity : KMS_HURT_OWNER.get();
-            BrokenState.onFirstBreak(self, level, owner);
-        }
-        ci.cancel();
     }
 
     // --- Root #2: ItemStack self-use & continuous-use gates ---

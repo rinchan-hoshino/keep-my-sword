@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.rinchan.keepmysword.e2e.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "TestDefaultPriorityBreakMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

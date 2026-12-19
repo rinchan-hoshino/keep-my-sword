@@ -3,13 +3,12 @@ package dev.rinchan.keepmysword.mixin;
 import com.google.common.collect.ImmutableMultimap;
 import com.google.common.collect.Multimap;
 import dev.rinchan.keepmysword.state.BrokenState;
-import dev.rinchan.keepmysword.state.DurabilityPolicy;
+import dev.rinchan.keepmysword.state.HurtBreakContext;
 import java.util.List;
 import java.util.function.Consumer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
@@ -27,18 +26,14 @@ import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** 1.20.1 engine roots #1 (destruction/first-break), #2 (item use), #3 (melee), #4 (mining), #5 (attributes/tick), and tooltip. */
+/** 1.20.1 engine roots #1 (already-broken short-circuit), #2 (item use), #3 (melee), #4 (mining), #5 (attributes/tick), and tooltip. */
 @Mixin(ItemStack.class)
 public abstract class ItemStackMixin {
-    @Unique
-    private static final ThreadLocal<Boolean> KMS_IN_HURT_AND_BREAK = ThreadLocal.withInitial(() -> Boolean.FALSE);
-
     @Inject(method = "hurtAndBreak", at = @At("HEAD"), cancellable = true)
     private <T extends LivingEntity> void kms$skipIfAlreadyBroken(
             int amount, T entity, Consumer<T> onBreak, CallbackInfo ci) {
@@ -50,43 +45,20 @@ public abstract class ItemStackMixin {
             ci.cancel();
             return;
         }
-        KMS_IN_HURT_AND_BREAK.set(Boolean.TRUE);
-    }
-
-    @Inject(
-            method = "hurtAndBreak",
-            at = @At(value = "INVOKE", target = "Ljava/util/function/Consumer;accept(Ljava/lang/Object;)V"),
-            cancellable = true)
-    private <T extends LivingEntity> void kms$preventDestruction(
-            int amount, T entity, Consumer<T> onBreak, CallbackInfo ci) {
-        ItemStack self = (ItemStack) (Object) this;
-        if (!BrokenState.isProtectable(self)) return;
-
-        int maxDamage = self.getMaxDamage();
-        int beforeDamage = Math.max(0, self.getDamageValue() - Math.max(0, amount));
-        DurabilityPolicy.HurtOutcome outcome =
-                DurabilityPolicy.evaluateHurt(beforeDamage, Math.max(0, amount), maxDamage, true);
-
-        self.setDamageValue(outcome.resultingDamage());
-        if (outcome.firstBreak()) {
-            ServerLevel level = entity != null && entity.level() instanceof ServerLevel sl ? sl : null;
-            BrokenState.onFirstBreak(self, level, entity);
-        }
-        KMS_IN_HURT_AND_BREAK.set(Boolean.FALSE);
-        ci.cancel();
+        HurtBreakContext.enterHurtAndBreak();
     }
 
     @Inject(method = "hurtAndBreak", at = @At("RETURN"))
     private <T extends LivingEntity> void kms$exitHurtAndBreak(
             int amount, T entity, Consumer<T> onBreak, CallbackInfo ci) {
-        KMS_IN_HURT_AND_BREAK.set(Boolean.FALSE);
+        HurtBreakContext.exitHurtAndBreak();
     }
 
     // Protect direct callers of ItemStack.hurt (e.g., dispensers using shears or flint and steel) from zeroing count.
     @Inject(method = "hurt", at = @At("HEAD"), cancellable = true)
     private void kms$skipDirectHurtIfAlreadyBroken(
             int amount, RandomSource random, ServerPlayer user, CallbackInfoReturnable<Boolean> cir) {
-        if (Boolean.TRUE.equals(KMS_IN_HURT_AND_BREAK.get())) return;
+        if (HurtBreakContext.isInHurtAndBreak()) return;
         ItemStack self = (ItemStack) (Object) this;
         if (amount > 0 && BrokenState.isBroken(self)) {
             if (self.getDamageValue() != self.getMaxDamage()) {
@@ -94,17 +66,6 @@ public abstract class ItemStackMixin {
             }
             cir.setReturnValue(false);
         }
-    }
-
-    @Inject(method = "hurt", at = @At("RETURN"), cancellable = true)
-    private void kms$clampDirectHurtDestruction(
-            int amount, RandomSource random, ServerPlayer user, CallbackInfoReturnable<Boolean> cir) {
-        if (Boolean.TRUE.equals(KMS_IN_HURT_AND_BREAK.get())) return;
-        if (!cir.getReturnValueZ()) return;
-        ItemStack self = (ItemStack) (Object) this;
-        if (!BrokenState.isProtectable(self)) return;
-        self.setDamageValue(self.getMaxDamage());
-        cir.setReturnValue(false);
     }
 
     // --- Root #2: ItemStack self-use & continuous-use gates ---
