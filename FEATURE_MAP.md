@@ -54,7 +54,7 @@ Zero-dependency, multi-version in-place broken durability engine for Minecraft.
 | `26.1.2` | 25 | `v26` (`v26_1`) | `fabric`, `neoforge` |
 | `26.2` | 25 | `v26` (`v26_1`) | `fabric`, `neoforge` |
 | `26.3` | 25 | `v26` (`v26_1`) | `fabric`, `neoforge` |
-| `26.4` | 25 | `v26` (`v26_4`) | `fabric`, `neoforge` |
+| `26.4.1` | 25 | `v26` (`v26_4`) | `fabric`, `neoforge` |
 
 ## Verification Suites & Local Gates
 

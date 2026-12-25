@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.6
+
+- **Minecraft `26.4.1` support**: Updated the `26.4` profiles to `26.4.1` for Fabric (`0.20.1`) and NeoForge (`26.4.1.5-beta`).
+
 ## 2.0.5
 
 - **Universal durability-zero yield (`ItemStackBreakFallbackMixin`, priority `2000`)**: Split the Root #1 destruction safety net into a dedicated low-priority Mixin (`priority = 2000`) across `v120`, `v121`, and `v26` so Forge/NeoForge `IItemExtension.damageItem` overrides and default-priority (`1000`) third-party Mixins always execute first while preserving the zero-NBT / zero-DataComponent in-place broken contract.
